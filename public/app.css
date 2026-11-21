@@ -117,3 +117,4 @@ dialog input[type=text],dialog input[type=url],dialog select{width:100%}
 .toast.e{border-left-color:var(--bad)}.toast.ok{border-left-color:var(--ok)}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}}
 @media (max-width:1100px){.layout{grid-template-columns:1fr}#queue{position:fixed;right:10px;top:60px;bottom:80px;width:min(380px,calc(100vw - 20px));z-index:30;box-shadow:0 10px 40px #000a;display:none}#queue.open{display:flex}}
+.wg-games{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px}.wg-games button:disabled{opacity:.35}

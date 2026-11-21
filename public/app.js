@@ -290,16 +290,38 @@ const slim = x => ({ src: x.src, id: x.id, post: x.post, title: x.title, thumb: 
 $('#dlPick').onclick = async () => { const r = await api('/api/pick-folder', { start: $('#dlDir').value }); if (r.path) $('#dlDir').value = r.path }
 
 // ---------- diálogo WhenGacha ----------
+/** Nombres con que aparece cada juego en los títulos de los fondos (las siglas cortas, como palabra suelta). */
+const GAME_WORDS = {
+  wuwa: /wuthering|\bwuwa\b/, genshin: /genshin/, zzz: /zenless|\bzzz\b/, hsr: /star[ -]?rail|\bhsr\b/, nikke: /nikke/,
+  uma: /uma[ -]?musume|pretty derby/, arknights: /arknights|endfield/, bluearchive: /blue[ -]?archive/, pgr: /punishing|gr[ae]y[ -]?raven|\bpgr\b/,
+}
+const gameOf = t => { const hits = Object.keys(GAME_WORDS).filter(k => GAME_WORDS[k].test(t)); return hits.length === 1 ? hits[0] : null }
+let WGPICK = null
+function pickWg(id) {
+  WGPICK = id || null
+  $$('#wgSkin button').forEach(b => { b.classList.toggle('on', b.dataset.v === WGPICK); b.setAttribute('aria-checked', b.dataset.v === WGPICK) })
+  const name = INFO.whengacha.skins.find(k => k.id === WGPICK)?.name
+  $('#wgOk').disabled = !WGPICK
+  $('#wgOk').textContent = name ? `Añadir a ${name}` : 'Elige el juego'
+  if (WGPICK === 'nikke' && !$('#wgSingle').hidden) { $('#wgOfficial').checked = true; $('#wgCredit').hidden = true }
+}
 async function askWg(items) {
   if (!items.length || !INFO.whengacha.enabled) return
   if (REPL && items.length > 1) return toast(`Para reemplazar «${REPL.slug}» elige un solo fondo (o cancela el reemplazo arriba).`, 'e', 7000)
   const n = items.length
   $('#wgN').textContent = n > 1 ? `(${n})` : ''
+  // Juego de destino (16 nov 2026): antes era un desplegable que, si no reconocía el juego en la búsqueda, se quedaba con el último usado
+  // y los fondos de Star Rail acababan en Genshin. Ahora hay que elegirlo: solo se marca solo si el título de TODOS los fondos nombra
+  // el mismo juego (o al reemplazar), y el botón no se activa hasta que haya uno elegido.
   const skins = INFO.whengacha.skins
-  const q = (S.q || '').toLowerCase(), guess = skins.find(k => q.includes(k.id) || q.includes(k.name.toLowerCase()))?.id
-  $('#wgSkin').innerHTML = skins.map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join('')
-  $('#wgSkin').value = REPL ? REPL.skin : guess || store.get('fl:wgskin', skins[0].id)
-  $('#wgSkin').disabled = !!REPL
+  const titles = items.map(x => `${x.title || ''} ${x.slug || ''}`.toLowerCase())
+  const found = titles.map(gameOf)
+  const guess = found.every(g => g && g === found[0]) ? found[0] : gameOf((S.q || '').toLowerCase()) && found.every(g => !g) ? gameOf(S.q.toLowerCase()) : null
+  WGPICK = REPL ? REPL.skin : guess
+  $('#wgSkin').innerHTML = skins.map(k => `<button type="button" role="radio" data-v="${k.id}"${REPL && k.id !== REPL.skin ? ' disabled' : ''}>${esc(k.name)}</button>`).join('')
+  $$('#wgSkin button').forEach(b => b.onclick = () => pickWg(b.dataset.v))
+  pickWg(WGPICK)
+  $('#wgGuess').textContent = REPL ? '' : guess ? `Marcado según ${found[0] ? 'el título' : 'la búsqueda'}: compruébalo antes de añadir.` : ''
   $('#wgRepl').hidden = !REPL
   if (REPL) $('#wgRepl').textContent = `Reemplazará a «${REPL.slug}» en ${REPL.skinName}, en la misma posición. «${REPL.slug}» pasa a guardados (sigue en R2).`
   const hasOrig = items.some(x => ['desktophut', 'motionbgs', 'we', 'url', 'file'].includes(x.src))
@@ -312,11 +334,11 @@ async function askWg(items) {
     $('#wgSlug').value = wgSlug(d.slug || d.title)
     $('#wgCTitle').value = wgTitle(d.title); $('#wgCAuthor').value = d.author || ''
     $('#wgCLink').value = d.author ? (d.source || d.post) : (d.source || d.post || ''); $('#wgCNote').value = d.note || ''
-    $('#wgOfficial').checked = $('#wgSkin').value === 'nikke'
+    $('#wgOfficial').checked = WGPICK === 'nikke'
     $('#wgCredit').hidden = $('#wgOfficial').checked
   }
-  if (!await ask($('#dWg'))) return
-  const skin = $('#wgSkin').value; store.set('fl:wgskin', skin)
+  if (!await ask($('#dWg')) || !WGPICK) return
+  const skin = WGPICK
   const what = segVal('#wgWhat'), [width, crf] = what === 'original' ? [1920, 26] : [1280, 27]
   const jobs = items.map(x => {
     const j = { kind: 'whengacha', title: x.title, srcName: x.srcName || '', item: slim(x), skin, what, width, crf, crop169: $('#wgCrop').checked && ultra(x) }

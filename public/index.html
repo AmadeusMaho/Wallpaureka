@@ -156,7 +156,8 @@
 <dialog id="dWg"><form method="dialog">
   <div class="dhead"><h2>Añadir a WhenGacha <span id="wgN"></span></h2><button value="close" class="x" aria-label="Cerrar">✕</button></div>
   <p class="okbox" id="wgRepl" hidden></p>
-  <label for="wgSkin">Skin</label><select id="wgSkin"></select>
+  <label id="wgSkinL">¿A qué juego van?</label><div class="tabs wg-games" id="wgSkin" role="radiogroup" aria-labelledby="wgSkinL"></div>
+  <p class="sub" id="wgGuess"></p>
   <label>Vídeo de partida</label>
   <div class="seg" id="wgWhat"><button type="button" data-v="preview" class="on">Vista previa · 1280 px, CRF 27</button><button type="button" data-v="original">Original · 1920 px, CRF 26</button></div>
   <label class="check"><input type="checkbox" id="wgCrop"> Recortar al centro en 16:9 los ultrapanorámicos <span class="muted" id="wgCropN"></span></label>
@@ -172,7 +173,7 @@
     </div>
   </div>
   <p class="sub">Se convierte, se sube a R2 y se añade a la skin con su crédito, uno detrás de otro (≈1 min por fondo). Después falta «Subir a la web».</p>
-  <div class="row end"><button value="close">Cancelar</button><button value="ok" class="primary">Añadir a la cola</button></div>
+  <div class="row end"><button value="close">Cancelar</button><button value="ok" class="primary" id="wgOk">Añadir a la cola</button></div>
 </form></dialog>
 
 <!-- Confirmación genérica -->
