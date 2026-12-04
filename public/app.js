@@ -62,8 +62,8 @@ async function previewSrc(x) {
 /** Tarjeta de un fondo (búsqueda y Wallpaper Engine). */
 function tile(x, { sel, onToggle, extra = '' }) {
   const c = document.createElement('div')
-  // Workshop sin suscribir (src 'workshop'): no se puede descargar aún; el clic abre su ficha, con «Abrir en Steam» para suscribirse.
-  const selectable = x.src === 'workshop' ? false : x.src !== 'we' || x.isVideo
+  // Workshop sin suscribir (src 'workshop'): se puede elegir para la suscripción guiada («Suscribirse en Steam» en la barra), no descargar aún.
+  const selectable = x.src !== 'we' || x.isVideo
   c.className = 'card tile' + (sel.has(keyOf(x)) ? ' sel' : '') + (selectable ? '' : ' dim') + (QUEUED.has(keyOf(x)) ? ' done' : '')
   c.innerHTML = `<div class="thumb">${x.thumb ? `<img class="ph" loading="lazy" referrerpolicy="no-referrer" alt="">` : ''}<span class="badge"></span>${selectable ? '<span class="tick" title="Elegir"></span>' : ''}<button type="button" class="big" title="Ver en grande y opciones">⤢</button></div>
     <div class="body"><div class="name"></div><div class="meta"></div></div>`
@@ -88,7 +88,6 @@ function tile(x, { sel, onToggle, extra = '' }) {
   c.addEventListener('mouseleave', () => { hovering = false; th.querySelector('video')?.remove() })
   c.onclick = e => {
     if (e.target.closest('.big')) return openItem(x)
-    if (x.src === 'workshop') return openItem(x)
     if (!selectable) return toast('Este wallpaper no es un vídeo (es una escena o una web de Wallpaper Engine): no se puede descargar como .mp4.', 'e')
     onToggle(x, c)
   }
@@ -144,7 +143,7 @@ async function go(fresh) {
   S.sel = new Set(store.get(selKey(), []).filter(k => S.items.some(x => keyOf(x) === k)))
   const errs = Object.entries(last.per).filter(([, p]) => p.error).map(([id, p]) => `${INFO.sources.find(s => s.id === id).name}: ${p.error}`)
   const trunc = Object.entries(last.per).filter(([, p]) => p.truncated).map(([id]) => INFO.sources.find(s => s.id === id).name)
-  $('#sNotes').textContent = [errs.length ? `No se pudo leer ${errs.join(' · ')}` : '', trunc.length ? `${trunc.join(', ')}: hay más páginas de las que se leen (25); afina la búsqueda.` : ''].filter(Boolean).join(' — ')
+  $('#sNotes').textContent = [errs.length ? `No se pudo leer ${errs.join(' · ')}` : '', trunc.length ? `${trunc.join(', ')}: hay más resultados de los que se leen; afina la búsqueda.` : ''].filter(Boolean).join(' — ')
   st.querySelector('span').textContent = `${last.items.length} fondos para «${last.q}» en ${Object.keys(last.per).length} webs`
   st.querySelector('i').style.width = '100%'
   renderChips(); renderSearch()
@@ -200,8 +199,8 @@ $('#localFile').onchange = async () => {
 }
 
 /** Abre la ficha del Workshop en el cliente de Steam (lo hace el servidor; ver /api/we/steam). */
-async function openSteam(id) {
-  try { await api('/api/we/steam', { id }); toast('Abriendo en Steam… suscríbete allí y vuelve a «Comprobar de nuevo».') }
+async function openSteam(id, quiet = false) {
+  try { await api('/api/we/steam', { id }); if (!quiet) toast('Abriendo en Steam… suscríbete allí y vuelve a «Comprobar de nuevo».') }
   catch (e) { toast(e.message, 'e') }
 }
 
@@ -266,14 +265,67 @@ function updSel() {
   if (!n) return
   $('#selTxt').innerHTML = `<b>${n}</b> elegido${n > 1 ? 's' : ''}${s.items.some(ultra) ? ` · ${s.items.filter(ultra).length} ultrapanorámico(s)` : ''}`
   $('#selWg').hidden = !INFO?.whengacha.enabled
+  const ws = s.items.filter(x => x.src === 'workshop').length
+  $('#selSub').hidden = !ws || !!SUB
+  $('#selSub').textContent = `Suscribirse en Steam (${ws})`
 }
 $('#selClear').onclick = () => { const s = curSel(); s.set.clear(); s.save(); s.render() }
 $('#selCopy').onclick = async () => {
   const txt = curSel().items.map((x, i) => `${i + 1}. ${x.title}${x.res ? ` (${x.res})` : ''} — ${x.post}`).join('\n')
   try { await navigator.clipboard.writeText(txt); toast('Lista copiada', 'ok') } catch { toast('No se pudo copiar al portapapeles', 'e') }
 }
-$('#selDl').onclick = () => askDownload(curSel().items)
-$('#selWg').onclick = () => askWg(curSel().items)
+// Los del Workshop sin suscribir aún no se pueden bajar ni publicar: se avisa y se siguen con los demás.
+function readyOnly(items) {
+  const ws = items.filter(x => x.src === 'workshop').length
+  if (ws) toast(`${ws} del Workshop aún no ${ws > 1 ? 'están' : 'está'} en este PC: pulsa «Suscribirse en Steam» primero.`, 'e', 7000)
+  return items.filter(x => x.src !== 'workshop')
+}
+$('#selDl').onclick = () => askDownload(readyOnly(curSel().items))
+$('#selWg').onclick = () => askWg(readyOnly(curSel().items))
+
+// ---------- suscripción guiada al Workshop (4 dic 2026) ----------
+// Steam no deja suscribirse sin tu sesión, así que Wallpaureka abre cada fondo elegido en el cliente de Steam, uno tras otro: tú pulsas
+// «Suscribirse»; en cuanto Wallpaper Engine lo baja, ese fondo pasa a estar listo (elegido, para descargar o publicar) y se abre el siguiente.
+let SUB = null
+$('#selSub').onclick = () => {
+  const list = curSel().items.filter(x => x.src === 'workshop')
+  if (list.length) runSub(list)
+}
+async function runSub(list) {
+  SUB = { list, i: 0, skip: false, stop: false, ok: 0, bad: [] }
+  const box = document.createElement('div'); box.className = 'subflow'; document.body.append(box)
+  updSel()
+  const draw = (x, msg) => {
+    box.innerHTML = `<img alt="" referrerpolicy="no-referrer"><div class="info"><b>Suscripción ${SUB.i + 1} de ${list.length}</b><span class="t"></span><small></small>
+      <div class="acts"><button type="button" data-a="open">Abrir otra vez</button><button type="button" data-a="skip">Saltar</button><button type="button" data-a="stop">Parar</button></div></div>`
+    box.querySelector('img').src = x.thumb || ''; box.querySelector('.t').textContent = x.title; box.querySelector('small').textContent = msg
+    box.querySelector('[data-a=open]').onclick = () => openSteam(x.id)
+    box.querySelector('[data-a=skip]').onclick = () => { SUB.skip = true }
+    box.querySelector('[data-a=stop]').onclick = () => { SUB.stop = true }
+  }
+  for (; SUB.i < list.length && !SUB.stop; SUB.i++) {
+    const x = list[SUB.i]; SUB.skip = false
+    draw(x, 'Abriendo en Steam… pulsa «Suscribirse» allí. Esto avanza solo cuando Wallpaper Engine lo descargue.')
+    await openSteam(x.id, true)
+    let loc = null
+    while (!SUB.skip && !SUB.stop) {
+      await new Promise(r => setTimeout(r, 2000))
+      try { loc = (await api(`/api/we/check?ids=${x.id}`))[x.id] } catch { loc = null }
+      if (loc) break
+    }
+    if (!loc) { if (SUB.skip) SUB.bad.push(x); continue }
+    if (!loc.isVideo) { SUB.bad.push(x); toast(`«${x.title}» no es un vídeo: no sirve como fondo.`, 'e'); continue }
+    // Listo: la ficha pasa a ser la copia del PC y sigue elegida.
+    const ready = { ...loc, thumb: loc.thumb || x.thumb, res: x.res, votes: x.votes, n: x.n, srcName: x.srcName }
+    const k = S.items.findIndex(y => keyOf(y) === keyOf(x))
+    if (k >= 0) S.items[k] = ready
+    S.sel.delete(keyOf(x)); S.sel.add(keyOf(ready)); store.set(selKey(), [...S.sel])
+    SUB.ok++; renderSearch()
+  }
+  const { ok, bad, stop } = SUB
+  box.remove(); SUB = null; updSel()
+  toast(`${stop ? 'Parado. ' : ''}${ok} listo${ok === 1 ? '' : 's'} para descargar o publicar${bad.length ? ` · ${bad.length} saltado${bad.length === 1 ? '' : 's'}` : ''}.`, ok ? 'ok' : '', 8000)
+}
 
 // ---------- diálogo de descarga ----------
 function seg(id, value) { $$(`${id} button`).forEach(b => b.classList.toggle('on', b.dataset.v === value)) }

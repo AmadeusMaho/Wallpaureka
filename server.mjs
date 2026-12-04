@@ -148,9 +148,12 @@ const RUNNERS = {
     const slug = wgSlug(o.slug || d.slug || slugify(d.title))
     if (WG.has(o.skin, slug)) return { text: `«${slug}» ya está en ${SKIN_NAMES[o.skin]}: no se repite.` }
     const mp4 = path.join(WORK, `j${j.id}.mp4`), webp = path.join(WORK, `j${j.id}.webp`)
-    const width = o.width || (v.used === 'original' ? 1920 : 1280), crf = o.crf || (v.used === 'original' ? 26 : 27)
-    step(.5, `Convirtiendo a ${width} px, CRF ${crf}${o.crop169 ? ', recortado a 16:9' : ''}…`)
-    const info = await convert(v.file, mp4, { width, crf, fps: 24, tune: 'animation', crop169: o.crop169 }, p => step(.5 + p * .3, `Convirtiendo… ${Math.round(p * 100)} %`), j.ctrl.signal)
+    // Los vídeos del PC (Wallpaper Engine, archivos) a 1280 px como casi todos los fondos publicados: venían en 4K y se publicaban a 1920.
+    // Y todos con el tope de tasa de bits de los ya publicados (su mediana, ~900 kbps): así pesan por segundo lo mismo que los demás.
+    const width = v.local ? Math.min(o.width || 1280, 1280) : o.width || (v.used === 'original' ? 1920 : 1280), crf = o.crf || (v.used === 'original' ? 26 : 27)
+    const maxKbps = Math.round((await WG.typicalKbps(probe)) * 1.15)
+    step(.5, `Convirtiendo a ${width} px, CRF ${crf}, como mucho ${maxKbps} kbps${o.crop169 ? ', recortado a 16:9' : ''}…`)
+    const info = await convert(v.file, mp4, { width, crf, fps: 24, tune: 'animation', crop169: o.crop169, maxKbps }, p => step(.5 + p * .3, `Convirtiendo… ${Math.round(p * 100)} %`), j.ctrl.signal)
     await poster(mp4, webp)
     const size = fs.statSync(mp4).size
     if (size > 4.5 * 1048576) j.warn.push(`pesa ${mb(size)} (prueba CRF 28–29)`)
@@ -273,6 +276,8 @@ const server = http.createServer(async (req, res) => {
       if (P === '/api/info') return json(res, 200, info())
       if (P === '/api/item') return json(res, 200, await resolvePost(url.searchParams.get('post') || ''))
       if (P === '/api/queue') return json(res, 200, { jobs: jobs.map(pub), running: running?.id || null })
+      // Suscripción guiada (4 dic 2026): qué elementos del Workshop ya bajó Wallpaper Engine a este PC (null = todavía no).
+      if (P === '/api/we/check') return json(res, 200, Object.fromEntries((url.searchParams.get('ids') || '').split(',').filter(id => /^\d{6,}$/.test(id)).slice(0, 200).map(id => [id, localById(id)])))
       if (P === '/api/we/list') return json(res, 200, { items: listLocal(url.searchParams.has('refresh')), dirs: workshopDirs(), steam: steamPath() })
       if (P === '/media') return proxyMedia(req, res, url.searchParams.get('u'), url.searchParams.get('r'))
       if (P.startsWith('/we/')) { const [, , id, ...rest] = P.split('/'); const f = localFile(id, decodeURIComponent(rest.join('/'))); return f ? serveFile(req, res, f) : json(res, 404, {}) }

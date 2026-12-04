@@ -118,3 +118,10 @@ dialog input[type=text],dialog input[type=url],dialog select{width:100%}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}}
 @media (max-width:1100px){.layout{grid-template-columns:1fr}#queue{position:fixed;right:10px;top:60px;bottom:80px;width:min(380px,calc(100vw - 20px));z-index:30;box-shadow:0 10px 40px #000a;display:none}#queue.open{display:flex}}
 .wg-games{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px}.wg-games button:disabled{opacity:.35}
+/* Suscripción guiada al Workshop (4 dic 2026): la tarjeta del fondo que toca, sobre la barra de elegidos. */
+.subflow{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:26;display:flex;gap:12px;align-items:center;width:min(560px,calc(100vw - 24px));background:#132a3d;border:1px solid var(--acc);border-radius:12px;padding:10px 12px;box-shadow:0 10px 40px #000c}
+.subflow img{width:120px;height:68px;object-fit:cover;border-radius:8px;flex:none;background:#000}
+.subflow .info{display:grid;gap:3px;min-width:0}
+.subflow .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.subflow small{color:var(--muted,#9ab)}
+.subflow .acts{display:flex;gap:6px;margin-top:4px;flex-wrap:wrap}
