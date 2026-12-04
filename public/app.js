@@ -62,7 +62,8 @@ async function previewSrc(x) {
 /** Tarjeta de un fondo (búsqueda y Wallpaper Engine). */
 function tile(x, { sel, onToggle, extra = '' }) {
   const c = document.createElement('div')
-  const selectable = x.src !== 'we' || x.isVideo
+  // Workshop sin suscribir (src 'workshop'): no se puede descargar aún; el clic abre su ficha, con «Abrir en Steam» para suscribirse.
+  const selectable = x.src === 'workshop' ? false : x.src !== 'we' || x.isVideo
   c.className = 'card tile' + (sel.has(keyOf(x)) ? ' sel' : '') + (selectable ? '' : ' dim') + (QUEUED.has(keyOf(x)) ? ' done' : '')
   c.innerHTML = `<div class="thumb">${x.thumb ? `<img class="ph" loading="lazy" referrerpolicy="no-referrer" alt="">` : ''}<span class="badge"></span>${selectable ? '<span class="tick" title="Elegir"></span>' : ''}<button type="button" class="big" title="Ver en grande y opciones">⤢</button></div>
     <div class="body"><div class="name"></div><div class="meta"></div></div>`
@@ -72,12 +73,12 @@ function tile(x, { sel, onToggle, extra = '' }) {
   const w = warnOf(x)
   c.querySelector('.meta').innerHTML = x.src === 'we'
     ? `${x.isVideo ? `<span>${esc(x.sizeText)}</span>` : '<span class="bad">no es vídeo: no se puede descargar</span>'}<span>${esc((x.tags || []).slice(0, 3).join(', '))}</span>`
-    : `<span>${esc(x.res || 'resolución ¿?')}</span>${x.votes ? `<span>♥ ${x.votes}</span>` : ''}${w ? `<span class="w">${esc(w)}</span>` : ''}${extra}`
+    : `<span>${esc(x.res || 'resolución ¿?')}</span>${x.votes ? `<span>${x.src === 'workshop' ? '👥' : '♥'} ${x.votes}</span>` : ''}${x.src === 'workshop' ? `<span>${esc(x.sizeText || '')}</span><span class="w">suscríbete en Steam</span>` : ''}${w ? `<span class="w">${esc(w)}</span>` : ''}${extra}`
   const th = c.querySelector('.thumb')
   let hovering = false
   c.addEventListener('mouseenter', async () => {
     hovering = true
-    if (th.querySelector('video') || (x.src === 'we' && !x.isVideo)) return
+    if (th.querySelector('video') || (x.src === 'we' && !x.isVideo) || x.src === 'workshop') return
     const l = document.createElement('span'); l.className = 'loading'; l.textContent = 'cargando…'; th.append(l)
     let src = null; try { src = await previewSrc(x) } catch { /* sin vista previa */ }
     l.remove(); if (!src || !hovering || th.querySelector('video')) return
@@ -87,6 +88,7 @@ function tile(x, { sel, onToggle, extra = '' }) {
   c.addEventListener('mouseleave', () => { hovering = false; th.querySelector('video')?.remove() })
   c.onclick = e => {
     if (e.target.closest('.big')) return openItem(x)
+    if (x.src === 'workshop') return openItem(x)
     if (!selectable) return toast('Este wallpaper no es un vídeo (es una escena o una web de Wallpaper Engine): no se puede descargar como .mp4.', 'e')
     onToggle(x, c)
   }
@@ -152,7 +154,7 @@ function renderSearch() {
   const g = $('#sGrid'); g.innerHTML = ''
   $('#sTools').hidden = !S.items.length
   if (!S.q) {
-    g.innerHTML = `<div class="empty"><h3>Busca un fondo animado</h3>Se buscan en MoeWalls, WallpaperWaifu, DesktopHut y MotionBGs a la vez (página a página, sin saturar las webs).
+    g.innerHTML = `<div class="empty"><h3>Busca un fondo animado</h3>Se buscan en MoeWalls, WallpaperWaifu, DesktopHut, MotionBGs, LiveWallpapers4Free, Wallsflow y el Steam Workshop a la vez (página a página, sin saturar las webs).
       <div class="chips" style="margin-top:12px">${['arknights', 'genshin impact', 'lofi', 'cyberpunk', 'wuthering waves'].map(t => `<span class="chip" data-q="${t}">${t}</span>`).join('')}</div>
       <div class="steps"><span><b>1</b> Busca o pega un enlace</span><span><b>2</b> Pasa el ratón: se ve el vídeo · ⤢ en grande</span><span><b>3</b> Clic para elegir</span><span><b>4</b> Descargar o publicar</span></div></div>`
     g.querySelectorAll('[data-q]').forEach(c => c.onclick = () => { $('#q').value = c.dataset.q; go(false) })
@@ -197,6 +199,12 @@ $('#localFile').onchange = async () => {
   $('#localFile').value = ''
 }
 
+/** Abre la ficha del Workshop en el cliente de Steam (lo hace el servidor; ver /api/we/steam). */
+async function openSteam(id) {
+  try { await api('/api/we/steam', { id }); toast('Abriendo en Steam… suscríbete allí y vuelve a «Comprobar de nuevo».') }
+  catch (e) { toast(e.message, 'e') }
+}
+
 // ---------- ficha (⤢) ----------
 async function openItem(x) {
   const d = $('#dItem'); $('#iTitle').textContent = x.title; $('#iMeta').innerHTML = '<dt>…</dt><dd>leyendo la ficha</dd>'; $('#iActs').innerHTML = ''
@@ -232,7 +240,17 @@ async function openItem(x) {
       })
     }
   }
-  if (it.src === 'we') btn('Abrir en Steam', '', () => location.href = it.steamUrl || `steam://url/CommunityFilePage/${it.id}`)
+  if (it.src === 'we') btn('Abrir en Steam', it.subscribed ? '' : 'primary', () => openSteam(it.id))
+  // Resultado del Workshop aún sin suscribir: tras suscribirse en Steam, vuelve a mirar si Wallpaper Engine ya lo bajó (sin repetir la búsqueda).
+  if (x.src === 'workshop' && !it.subscribed) btn('Comprobar de nuevo', '', async () => {
+    DETAILS.delete(x.post)
+    const r = await details(x).catch(e => ({ problem: e.message }))
+    if (r.subscribed && r.isVideo) {
+      const i = S.items.findIndex(y => keyOf(y) === keyOf(x))
+      if (i >= 0) { S.items[i] = { ...r, res: x.res, votes: x.votes, n: x.n, srcName: x.srcName }; renderSearch() }
+      openItem(S.items[i] ?? r)
+    } else toast(r.problem || 'Todavía no está en este equipo.', 'e')
+  })
 }
 $('#dItem').addEventListener('close', () => { const v = $('#iVideo'); v.pause(); v.removeAttribute('src'); v.load() })
 
@@ -459,7 +477,7 @@ function showWorkshop(it) {
     if (INFO.whengacha.enabled) b('Añadir a WhenGacha…', '', () => askWg([x]))
     b('Ver en grande', '', () => openItem(x))
   }
-  b('Abrir en Steam', it.subscribed ? '' : 'primary', () => { location.href = it.steamUrl })
+  b('Abrir en Steam', it.subscribed ? '' : 'primary', () => openSteam(it.id))
   if (!it.subscribed) b('Comprobar de nuevo', '', async () => { try { showWorkshop(await api('/api/we/workshop', { url: it.post })); loadWe(true) } catch (e) { toast(e.message, 'e') } })
   const a = document.createElement('a'); a.href = it.post; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Ficha en la web ↗'; a.style.alignSelf = 'center'; acts.append(a)
 }

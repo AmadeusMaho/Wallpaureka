@@ -240,7 +240,11 @@ async function search(body, out) {
     try {
       const r = await searchSource(s, q, { fresh: !!body.fresh, onPage: p => out.send({ source: id, progress: (i + Math.min(.9, p.page * .15)) / ids.length, text: p.cached ? `${s.name}: ${p.count} (guardado hace ${Math.max(1, Math.round((Date.now() - p.at) / 60e3))} min)` : `${s.name}: página ${p.page}, ${p.count} fondos` }) })
       per[id] = { count: r.items.length, truncated: r.truncated }
-      items.push(...r.items.map((x, k) => ({ ...x, n: k + 1, srcName: s.name })))
+      // Workshop: los fondos a los que ya estás suscrito se cambian por su copia en el PC (se eligen y descargan como los de Wallpaper Engine).
+      items.push(...r.items.map((x, k) => {
+        const loc = s.id === 'workshop' ? localById(x.id) : null
+        return loc ? { ...loc, thumb: loc.thumb || x.thumb, res: x.res, votes: x.votes, n: k + 1, srcName: s.name } : { ...x, n: k + 1, srcName: s.name }
+      }))
     } catch (e) { per[id] = { count: 0, error: e.message } }
   }
   out.end({ done: true, progress: 1, q, items, per })
@@ -301,6 +305,14 @@ const server = http.createServer(async (req, res) => {
         const f = b.job ? jobs.find(j => j.id === b.job)?.result?.file : null
         if (f && fs.existsSync(f)) openPath(f, true)
         else { fs.mkdirSync(config.downloadDir, { recursive: true }); openPath(config.downloadDir) }
+        return json(res, 200, { ok: true })
+      }
+      // «Abrir en Steam» (4 dic 2026): lo abre Windows con el cliente de Steam. Desde la página, el enlace steam:// lo ignoran o lo bloquean
+      // algunos navegadores (el panel de la app, o si piden confirmación). Solo un número de elemento del Workshop.
+      if (P === '/api/we/steam') {
+        const id = String(b.id || '').match(/^\d{6,}$/)?.[0]
+        if (!id) return json(res, 400, { error: 'Falta el número del elemento del Workshop' })
+        spawn('explorer.exe', [`steam://url/CommunityFilePage/${id}`], { detached: true, windowsHide: false }).unref()
         return json(res, 200, { ok: true })
       }
       if (P === '/api/queue/add') {
